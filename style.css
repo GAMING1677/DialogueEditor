@@ -1032,3 +1032,101 @@ aside nav {
     font-size: 16px;
   }
 }
+
+.help-wrap {
+  position: relative;
+}
+#shortcuts {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-color: transparent;
+  color: #5d6179;
+}
+#shortcuts:hover,
+#shortcuts:focus-visible {
+  background: #f1efff;
+  color: var(--p);
+}
+.help-wrap [role="tooltip"] {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  background: #272942;
+  color: white;
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 5px 15px #14152e1a;
+}
+.help-wrap [role="tooltip"]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-bottom-color: #272942;
+}
+#shortcuts:hover + [role="tooltip"],
+#shortcuts:focus-visible + [role="tooltip"] {
+  display: block;
+}
+#modal:has(.shortcut-guide) {
+  width: min(510px, 92vw);
+  max-height: 88dvh;
+  padding: 0 24px 22px;
+}
+#modal:has(.shortcut-guide) nav {
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 18px 0 12px;
+  border-bottom: 1px solid var(--l);
+  margin: 0;
+}
+.shortcut-guide h3 {
+  font-size: 13px;
+  color: var(--p);
+  margin: 16px 0 6px;
+}
+.shortcut-guide dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 7px 8px;
+  margin: 0;
+}
+.shortcut-guide dd {
+  margin: 0;
+  text-align: right;
+  color: #8c90a4;
+  font-size: 12px;
+}
+.shortcut-guide kbd {
+  display: inline-block;
+  text-align: center;
+  font: 600 12px/22px system-ui;
+  color: #323852;
+  min-width: 25px;
+  padding: 0 7px;
+  border: 1px solid #dcdfea;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #f8f9fc;
+}
+.shortcut-guide small {
+  display: block;
+  margin-top: 18px;
+  line-height: 1.7;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .help-wrap {
+    display: none;
+  }
+}

@@ -652,7 +652,60 @@ $("restart").onclick = () => {
   playFrom(index);
 };
 const modal = $("modal");
+$("shortcuts").onclick = () => {
+  dialog("キーボードショートカット");
+  const groups = [
+    [
+      "セリフの編集",
+      [
+        ["Enter", "次のセリフへ移動"],
+        ["Shift+Enter", "セリフ内で改行"],
+        ["Ctrl+Enter", "直下に新しい行を挿入"],
+        ["Tab", "次の項目へ移動"],
+        ["Shift+Tab", "前の項目へ移動"],
+      ],
+    ],
+    [
+      "行の操作",
+      [
+        ["Ctrl+Shift+C", "選択行をコピー"],
+        ["Ctrl+Shift+X", "選択行を切り取り"],
+        ["Ctrl+Shift+V", "選択行の直下に貼り付け"],
+      ],
+    ],
+    [
+      "その他",
+      [
+        ["Ctrl+Z", "元に戻す"],
+        ["Ctrl+Y", "やり直す"],
+        ["Ctrl+Shift+Z", "やり直す"],
+        ["Esc", "メニューやダイアログを閉じる"],
+      ],
+    ],
+  ];
+  const guide = el("section", "", "shortcut-guide");
+  for (const [name, items] of groups) {
+    const list = el("dl");
+    guide.append(el("h3", name), list);
+    for (const [combo, description] of items) {
+      const keys = el("dd");
+      for (const key of combo.split("+")) {
+        if (keys.childElementCount) keys.append(" + ");
+        keys.append(el("kbd", key));
+      }
+      list.append(el("dt", description), keys);
+    }
+  }
+  guide.append(
+    el(
+      "small",
+      "Macでは Ctrl の代わりに ⌘ も使えます。行の操作は会話シート内で使えます。",
+    ),
+  );
+  modal.append(guide);
+};
 function dialog(title) {
+  modal.setAttribute("aria-label", title);
   const bar = el("nav");
   bar.append(
     el("strong", title),
