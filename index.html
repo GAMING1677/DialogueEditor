@@ -45,7 +45,9 @@
       <summary data-icon="folder">ファイル</summary>
       <div class="file-list">
         <button id="fresh"><span aria-hidden="true">＋</span>新規会話</button>
-        <button id="open" title=".scene.json を読み込む" data-icon="import">
+        <button id="tutorial">
+          <span aria-hidden="true">？</span>使い方の会話</button
+        ><button id="open" title=".scene.json を読み込む" data-icon="import">
           インポート
         </button>
         <button id="download" title=".scene.json で保存" data-icon="export">
@@ -59,6 +61,12 @@
     <input hidden type="file" id="file" accept=".scene.json" />
   </header>
   <main>
+    <div id="scene-tabs" role="group" aria-label="会話タブ">
+      <div id="scene-list"></div>
+      <button id="new-tab" title="新しい会話" aria-label="新しい会話">
+        ＋
+      </button>
+    </div>
     <nav>
       <strong id="title">会話シート</strong><span id="count"></span><i></i>
       <div id="tools"></div>

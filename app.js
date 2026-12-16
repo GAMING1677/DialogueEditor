@@ -1,3 +1,4 @@
+import { workspaceStore, newScene } from "./workspace.js";
 import { readCharacters, mergeCharacters } from "./characters.js";
 import trash from "./trash.svg?raw";
 const $ = (id) => document.getElementById(id);
@@ -36,6 +37,7 @@ const paths = {
 
   anchor:
     "M12 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5ZM12 7v14M8 10h8M3 14q1 6 9 7 8-1 9-7M2 17l1-3 3 1m12 0 3-1 1 3",
+  pencil: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5ZM14 6l4 4",
   restart: "M4 4v6h6M4 10a8 8 0 1 1 1 7",
 };
 const icon = (k) =>
@@ -72,6 +74,9 @@ function portrait(girl, mood) {
   );
 }
 const sample = () => ({
+  id: crypto.randomUUID(),
+  title: "はじめての会話",
+  tutorial: true,
   actors: ["xiaohua", "player"].map((id, i) => ({
     id,
     name: ["シャオファ", "主人公"][i],
@@ -81,11 +86,35 @@ const sample = () => ({
     })),
   })),
   rows: [
-    ["xiaohua", "smile", "あっ！やっと起きた！"],
-    ["xiaohua", "panic", "えっ、もう来たの！？"],
-    ["player", "normal", "何が起きてるんだ……？"],
-    ["xiaohua", "normal", "しっ、静かにして\n外から足音が聞こえるでしょ？"],
-    ["player", "panic", "……誰かいるのか？"],
+    [
+      "xiaohua",
+      "smile",
+      "セリフエディタへようこそ！\nこの吹き出しを押してみて。",
+    ],
+    [
+      "player",
+      "normal",
+      "おっ、僕の番だ。\nこのセリフ、どこで書き換えられるの？",
+    ],
+    [
+      "xiaohua",
+      "normal",
+      "上の会話シートだよ。\nついでに私の顔を押して、表情も変えてみて。",
+    ],
+    ["xiaohua", "panic", "……って、なんでこんなに慌ててるの、私！？"],
+    ["player", "smile", "ごめん、ごめん。次は地の文を入れてみよう。"],
+    ["", "", "二人は話者の一覧から「ナレーション（地の文）」を選んだ。"],
+    ["player", "normal", "この続き、別の結末も試してみたいな。"],
+    [
+      "xiaohua",
+      "smile",
+      "じゃあ、上の「＋」で新しい会話を作ろう。\n私たちも連れていってね！",
+    ],
+    [
+      "player",
+      "smile",
+      "できたら「ファイル」からJSON出力だね。\nよし、今度は君の物語を聞かせて！",
+    ],
   ].map(([actor, face, text]) => ({ actor, face, text })),
   at: 0,
   frames: 4,
@@ -94,9 +123,7 @@ const sample = () => ({
   lines: 3,
 });
 let s,
-  db,
   clip,
-  serial = 0,
   dirty = false,
   timer,
   typing,
@@ -111,27 +138,53 @@ function notify(t) {
   clearTimeout(timer);
   timer = setTimeout(() => ($("notice").textContent = ""), 2600);
 }
-function failed() {
+let scenes = [],
+  storage,
+  writing = false;
+const histories = new WeakMap();
+const changed = new Set();
+function failed(error) {
   $("save").textContent = "保存失敗";
   dirty = true;
-  notify("保存できません　JSONを出力してください");
+  notify(
+    error?.name === "QuotaExceededError"
+      ? "保存容量が足りません。会話をJSON出力してください"
+      : error?.message || "保存できません。会話をJSON出力してください",
+  );
 }
 function save() {
-  const id = ++serial;
+  changed.add(s.id);
   dirty = true;
   $("save").textContent = "保存中…";
+  if (!writing) void flush();
+}
+async function flush() {
+  writing = true;
   try {
-    let tx = db.transaction("data", "readwrite");
-    tx.oncomplete = () => {
-      if (id === serial) {
-        dirty = false;
-        $("save").textContent = "✓　保存済み";
+    if (!storage)
+      throw Error("ブラウザに保存できません。JSONを出力してください");
+    while (changed.size) {
+      const batch = new Set(changed);
+      changed.clear();
+      // Capture the edits before awaiting a digest or a database transaction.
+      const state = scenes.map((doc) =>
+        batch.has(doc.id)
+          ? { ...doc, rows: doc.rows.map((row) => ({ ...row })) }
+          : doc,
+      );
+      try {
+        await storage.write(state, scenes.indexOf(s), batch);
+      } catch (error) {
+        for (const id of batch) changed.add(id);
+        throw error;
       }
-    };
-    tx.onabort = failed;
-    tx.objectStore("data").put(s, 1);
-  } catch {
-    failed();
+    }
+    dirty = false;
+    $("save").textContent = "✓　保存済み";
+  } catch (error) {
+    failed(error);
+  } finally {
+    writing = false;
   }
 }
 window.onbeforeunload = (e) => {
@@ -142,18 +195,34 @@ window.onbeforeunload = (e) => {
 };
 const req = indexedDB.open("dialogue-editor-v1:" + location.pathname, 1);
 req.onupgradeneeded = () => req.result.createObjectStore("data");
-req.onerror = () => {
-  init();
+function startOffline() {
+  storage = null;
+  scenes = [sample()];
+  activate(scenes[0]);
   failed();
+}
+req.onerror = startOffline;
+req.onsuccess = async () => {
+  storage = workspaceStore(req.result);
+  let saved;
+  try {
+    saved = await storage.load();
+  } catch {
+    startOffline();
+    return;
+  }
+  scenes = saved?.scenes ?? [sample()];
+  activate(scenes[saved?.active ?? 0]);
+  if (!saved || saved.legacy) save();
+  else $("save").textContent = "✓　保存済み";
 };
-req.onsuccess = () => {
-  db = req.result;
-  let read = db.transaction("data").objectStore("data").get(1);
-  read.onsuccess = () => init(read.result);
-  read.onerror = failed;
-};
-function init(data) {
-  s = data || sample();
+function activate(scene) {
+  if (s) histories.get(s).scroll = $("sheet").scrollTop;
+  s = scene;
+  if (!histories.has(s)) histories.set(s, { undo: [], redo: [], scroll: 0 });
+  ({ undo, redo } = histories.get(s));
+  typing = null;
+  drawTabs();
   s.fps ??= 60;
   s.frames ??= Math.max(1, Math.round(s.fps / (s.speed || 15)));
   delete s.speed;
@@ -180,8 +249,7 @@ function init(data) {
     input.onchange = () => (input.value = s[k]);
   }
   render();
-  if (data) $("save").textContent = "✓　保存済み";
-  else save();
+  $("sheet").scrollTop = histories.get(s).scroll;
 }
 function image(f) {
   if (!f) return el("span", "?", "empty");
@@ -446,11 +514,15 @@ function render(focus = false) {
   $("count").textContent = s.rows.length + " 行";
   buttons();
   preview();
+  releaseImages();
   if (focus) list.children[s.at]?.querySelector("textarea").focus();
 }
 window.onresize = () => {
   document.querySelectorAll("textarea").forEach(resize);
-  if (s) fit();
+  if (s) {
+    fit();
+    revealTab();
+  }
 };
 document.addEventListener("keydown", (e) => {
   if (!s || $("modal").open || e.isComposing || e.keyCode === 229) return;
@@ -975,6 +1047,7 @@ $("file").onchange = async (e) => {
     if (!file.name.toLowerCase().endsWith(".scene.json")) {
       throw Error("拡張子が .scene.json のファイルを選んでください");
     }
+    const source = s;
     const data = JSON.parse(await file.text());
     if (!Array.isArray(data)) throw Error("配列が必要です");
     const rows = data.map((v, i) => {
@@ -985,18 +1058,20 @@ $("file").onchange = async (e) => {
         throw Error(i + 1 + "行目のactor、face、textには文字列が必要です");
       return { actor: v.actor, face: v.face, text: v.text };
     });
-    change(() => {
-      s.rows = rows;
-      s.at = 0;
-    }, false);
-    $("sheet").scrollTop = 0;
+    const base =
+      file.name.slice(0, -".scene.json".length).trim().slice(0, 54) ||
+      "インポート";
+    let title = base;
+    for (let n = 2; scenes.some((scene) => scene.title === title); n++)
+      title = base + " (" + n + ")";
+    openScene({ ...newScene(source, title, true), rows });
   } catch (e) {
     alert("読み込み失敗　" + e.message);
   }
 };
 $("download").onclick = () => {
   let a = el("a");
-  a.download = "dialogue.scene.json";
+  a.download = s.title.replace(/[\\/:*?"<>|]/g, "_") + ".scene.json";
   a.href = URL.createObjectURL(
     new Blob(
       [
@@ -1012,11 +1087,189 @@ $("download").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 };
-$("fresh").onclick = () => {
-  if (!confirm("会話を初期化しますか？ キャラクターと設定は残ります。")) return;
-  change(() => {
-    s.rows = [{ actor: "", face: "", text: "" }];
-    s.at = 0;
+function drawTabs() {
+  const bar = $("scene-list");
+  bar.replaceChildren();
+  scenes.forEach((scene, index) => {
+    const group = el("div", "", scene === s ? "scene-tab chosen" : "scene-tab");
+    const tab = btn(
+      scene.title,
+      () => {
+        if (s === scene) return;
+        activate(scene);
+        save();
+      },
+      "scene-link",
+    );
+    tab.title = scene.title;
+    tab.setAttribute("aria-pressed", String(scene === s));
+    tab.ondblclick = () => editScene(true);
+    group.append(tab);
+    if (s === scene) {
+      const rename = btn("", () => editScene(true), "tab-action");
+      rename.innerHTML = icon("pencil");
+      rename.ariaLabel = rename.title = "会話名を変更";
+      group.append(rename);
+    }
+    if (scenes.length > 1) {
+      const close = btn("×", () => removeScene(index), "tab-action");
+      close.ariaLabel = close.title = scene.title + " を閉じる";
+      group.append(close);
+    }
+    bar.append(group);
   });
-  $("sheet").scrollTop = 0;
+  revealTab();
+}
+function revealTab() {
+  const bar = $("scene-list");
+  const active = bar.querySelector(".chosen");
+  if (!active) return;
+  if (active.offsetLeft < bar.scrollLeft) bar.scrollLeft = active.offsetLeft;
+  else if (
+    active.offsetLeft + active.offsetWidth >
+    bar.scrollLeft + bar.clientWidth
+  )
+    bar.scrollLeft = active.offsetLeft + active.offsetWidth - bar.clientWidth;
+}
+function removeScene(index) {
+  const scene = scenes[index];
+  dialog("会話を閉じる");
+  modal.append(
+    el(
+      "p",
+      "「" +
+        scene.title +
+        "」の会話と、このタブだけで使っている画像をブラウザから削除します。元には戻せません。",
+    ),
+  );
+  const actions = el("div", "", "flex");
+  actions.append(
+    btn("キャンセル", () => modal.close()),
+    btn(
+      "削除して閉じる",
+      () => {
+        modal.close();
+        scenes.splice(index, 1);
+        if (scene === s) activate(scenes[Math.min(index, scenes.length - 1)]);
+        else drawTabs();
+        releaseImages();
+        save();
+      },
+      "bad",
+    ),
+  );
+  modal.append(actions);
+}
+function releaseImages() {
+  const keep = new Set(
+    scenes.flatMap((scene) =>
+      scene.actors.flatMap((a) => a.faces.map((f) => f.blob)),
+    ),
+  );
+  for (const [blob, url] of urls)
+    if (!keep.has(blob)) {
+      URL.revokeObjectURL(url);
+      urls.delete(blob);
+    }
+}
+function nextTitle() {
+  let n = 1;
+  while (scenes.some((scene) => scene.title === "会話 " + n)) n++;
+  return "会話 " + n;
+}
+function openScene(scene) {
+  scenes.push(scene);
+  activate(scene);
+  save();
+}
+function editScene(rename = false) {
+  if (!s) return;
+  dialog(rename ? "会話名を変更" : "新しい会話");
+  const form = el("form", "", "scene-form");
+  const name = el("input");
+  name.value = rename ? s.title : nextTitle();
+  name.required = true;
+  name.maxLength = 60;
+  name.ariaLabel = "会話名";
+  const title = el("label", "会話名");
+  title.append(name);
+  form.append(title);
+  const inherit = el("input");
+  inherit.type = "checkbox";
+  inherit.checked = s.actors.length > 0;
+  inherit.disabled = !s.actors.length;
+  if (!rename) {
+    const label = el(
+      "label",
+      "今のキャラクターを引き継ぐ（" + s.actors.length + "人）",
+      "inherit",
+    );
+    label.prepend(inherit);
+    form.append(
+      label,
+      el(
+        "small",
+        "チェックを外すと、キャラクターなしで始めます。元のタブには影響しません。",
+      ),
+    );
+    const usage = storage?.usage();
+    if (usage) {
+      const size =
+        usage.bytes < 1048576
+          ? Math.ceil(usage.bytes / 1024) + " KB"
+          : (usage.bytes / 1048576).toFixed(1) + " MB";
+      form.append(
+        el(
+          "p",
+          "保存済み画像　" + usage.count + "枚 ・ " + size + "（全タブ合計）",
+          "usage",
+        ),
+        el("small", "同じ画像はタブを増やしても1枚分だけ保存します。"),
+      );
+    }
+  }
+  const actions = el("div", "", "flex");
+  const cancel = btn("キャンセル", () => modal.close());
+  cancel.type = "button";
+  const submit = el("button", rename ? "変更" : "新しいタブで作成", "primary");
+  actions.append(cancel, submit);
+  form.append(actions);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const text = name.value.trim();
+    if (
+      !text ||
+      scenes.some((scene) => scene.title === text && (!rename || scene !== s))
+    ) {
+      name.setCustomValidity(
+        text ? "同じ名前の会話があります" : "会話名を入力してください",
+      );
+      name.reportValidity();
+      return;
+    }
+    modal.close();
+    if (rename) {
+      s.title = text;
+      drawTabs();
+      save();
+    } else openScene(newScene(s, text, inherit.checked));
+  };
+  name.oninput = () => name.setCustomValidity("");
+  modal.append(form);
+  name.focus();
+  name.select();
+}
+$("fresh").onclick = $("new-tab").onclick = () => editScene();
+$("tutorial").onclick = () => {
+  const existing = scenes.find((x) => x.tutorial);
+  if (existing) {
+    activate(existing);
+    save();
+  } else {
+    const intro = sample();
+    const base = intro.title;
+    for (let i = 2; scenes.some((scene) => scene.title === intro.title); i++)
+      intro.title = base + " (" + i + ")";
+    openScene(intro);
+  }
 };
