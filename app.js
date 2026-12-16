@@ -1,4 +1,12 @@
-import { workspaceStore, newScene } from "./workspace.js";
+import {
+  markSamples,
+  userCharacters,
+  workspaceStore,
+  newScene,
+  duplicateScene,
+  uniqueTitle,
+  ensureTutorial,
+} from "./workspace.js";
 import { readCharacters, mergeCharacters } from "./characters.js";
 import trash from "./trash.svg?raw";
 const $ = (id) => document.getElementById(id);
@@ -80,6 +88,7 @@ const sample = () => ({
   actors: ["xiaohua", "player"].map((id, i) => ({
     id,
     name: ["シャオファ", "主人公"][i],
+    sample: true,
     faces: ["normal", "smile", "panic"].map((f) => ({
       id: f,
       blob: portrait(!i, f),
@@ -211,10 +220,19 @@ req.onsuccess = async () => {
     startOffline();
     return;
   }
-  scenes = saved?.scenes ?? [sample()];
-  activate(scenes[saved?.active ?? 0]);
-  if (!saved || saved.legacy) save();
-  else $("save").textContent = "✓　保存済み";
+  scenes = saved?.scenes ?? [];
+  const template = sample();
+  await markSamples(scenes, template.actors);
+  const previous = scenes[saved?.active ?? 0];
+  if (!saved?.introSeen) {
+    // Add the guide once on upgrade. Closing it later is respected.
+    const guide = ensureTutorial(scenes, template);
+    activate(previous ?? guide);
+    save();
+  } else {
+    activate(previous);
+    $("save").textContent = "✓　保存済み";
+  }
 };
 function activate(scene) {
   if (s) histories.get(s).scroll = $("sheet").scrollTop;
@@ -1061,10 +1079,7 @@ $("file").onchange = async (e) => {
     const base =
       file.name.slice(0, -".scene.json".length).trim().slice(0, 54) ||
       "インポート";
-    let title = base;
-    for (let n = 2; scenes.some((scene) => scene.title === title); n++)
-      title = base + " (" + n + ")";
-    openScene({ ...newScene(source, title, true), rows });
+    openScene({ ...newScene(source, uniqueTitle(scenes, base), true), rows });
   } catch (e) {
     alert("読み込み失敗　" + e.message);
   }
@@ -1103,10 +1118,10 @@ function drawTabs() {
     );
     tab.title = scene.title;
     tab.setAttribute("aria-pressed", String(scene === s));
-    tab.ondblclick = () => editScene(true);
+    tab.ondblclick = () => editScene("rename");
     group.append(tab);
     if (s === scene) {
-      const rename = btn("", () => editScene(true), "tab-action");
+      const rename = btn("", () => editScene("rename"), "tab-action");
       rename.innerHTML = icon("pencil");
       rename.ariaLabel = rename.title = "会話名を変更";
       group.append(rename);
@@ -1182,12 +1197,18 @@ function openScene(scene) {
   activate(scene);
   save();
 }
-function editScene(rename = false) {
+function editScene(mode = "new") {
   if (!s) return;
-  dialog(rename ? "会話名を変更" : "新しい会話");
+  const rename = mode === "rename",
+    duplicate = mode === "copy";
+  dialog(rename ? "会話名を変更" : duplicate ? "タブを複製" : "新しい会話");
   const form = el("form", "", "scene-form");
   const name = el("input");
-  name.value = rename ? s.title : nextTitle();
+  name.value = rename
+    ? s.title
+    : duplicate
+      ? uniqueTitle(scenes, s.title.slice(0, 55) + "のコピー")
+      : nextTitle();
   name.required = true;
   name.maxLength = 60;
   name.ariaLabel = "会話名";
@@ -1196,22 +1217,63 @@ function editScene(rename = false) {
   form.append(title);
   const inherit = el("input");
   inherit.type = "checkbox";
-  inherit.checked = s.actors.length > 0;
-  inherit.disabled = !s.actors.length;
-  if (!rename) {
+  const count = userCharacters(s).length;
+  inherit.checked = count > 0;
+  const partial = el("input");
+  if (duplicate) {
+    const choices = el("fieldset", "", "copy-options");
+    choices.append(el("legend", "複製する範囲"));
+    const all = el("input");
+    all.checked = true;
+    for (const [radio, caption] of [
+      [all, "すべての行（" + s.rows.length + "行）"],
+      [partial, "選択行まで（" + (s.at + 1) + "行目を含む）"],
+    ]) {
+      if (radio === partial && !current()) continue;
+      radio.type = "radio";
+      radio.name = "scope";
+      radio.value = radio === partial ? "part" : "all";
+      const label = el("label");
+      label.append(radio, el("span", caption));
+      choices.append(label);
+      if (radio === partial) {
+        const excerpt = el(
+          "small",
+          current().text || "（空のセリフ）",
+          "branch-text",
+        );
+        choices.append(excerpt);
+      }
+    }
+    form.append(
+      choices,
+      el(
+        "small",
+        "キャラクターと設定も引き継ぎます。複製後の編集は元のタブに影響しません。",
+      ),
+    );
+  } else if (!rename) {
     const label = el(
       "label",
-      "今のキャラクターを引き継ぐ（" + s.actors.length + "人）",
+      "登録したキャラクターを引き継ぐ（" + count + "人）",
       "inherit",
     );
     label.prepend(inherit);
-    form.append(
-      label,
-      el(
-        "small",
-        "チェックを外すと、キャラクターなしで始めます。元のタブには影響しません。",
-      ),
-    );
+    if (count)
+      form.append(
+        label,
+        el(
+          "small",
+          "チェックを外すと、キャラクターなしで始めます。元のタブには影響しません。",
+        ),
+      );
+    else
+      form.append(
+        el(
+          "small",
+          "ナレーションだけで始めます。キャラクターは後から登録できます。",
+        ),
+      );
     const usage = storage?.usage();
     if (usage) {
       const size =
@@ -1231,7 +1293,11 @@ function editScene(rename = false) {
   const actions = el("div", "", "flex");
   const cancel = btn("キャンセル", () => modal.close());
   cancel.type = "button";
-  const submit = el("button", rename ? "変更" : "新しいタブで作成", "primary");
+  const submit = el(
+    "button",
+    rename ? "変更" : duplicate ? "複製" : "新しいタブで作成",
+    "primary",
+  );
   actions.append(cancel, submit);
   form.append(actions);
   form.onsubmit = (e) => {
@@ -1252,6 +1318,17 @@ function editScene(rename = false) {
       s.title = text;
       drawTabs();
       save();
+    } else if (duplicate) {
+      const copy = duplicateScene(s, text, partial.checked);
+      scenes.splice(scenes.indexOf(s) + 1, 0, copy);
+      activate(copy);
+      save();
+      const field = $("rows").children[s.at]?.querySelector("textarea");
+      if (field) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(field.value.length, field.value.length);
+        field.scrollIntoView({ block: "nearest" });
+      }
     } else openScene(newScene(s, text, inherit.checked));
   };
   name.oninput = () => name.setCustomValidity("");
@@ -1260,16 +1337,12 @@ function editScene(rename = false) {
   name.select();
 }
 $("fresh").onclick = $("new-tab").onclick = () => editScene();
+$("copy-tab").onclick = () => editScene("copy");
 $("tutorial").onclick = () => {
-  const existing = scenes.find((x) => x.tutorial);
-  if (existing) {
-    activate(existing);
-    save();
-  } else {
-    const intro = sample();
-    const base = intro.title;
-    for (let i = 2; scenes.some((scene) => scene.title === intro.title); i++)
-      intro.title = base + " (" + i + ")";
-    openScene(intro);
-  }
+  if (!s) return;
+  const guide = ensureTutorial(scenes, sample());
+  guide.at = guide.selected = 0;
+  activate(guide);
+  $("sheet").scrollTop = 0;
+  save();
 };

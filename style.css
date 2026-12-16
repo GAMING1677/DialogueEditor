@@ -1262,3 +1262,66 @@ aside nav {
     padding-inline: 9px;
   }
 }
+
+#copy-tab {
+  flex: none;
+  gap: 6px;
+  color: var(--p);
+  height: 36px;
+}
+.copy-options {
+  border: 1px solid var(--l);
+  border-radius: 10px;
+  margin: 16px 0 10px;
+  padding: 6px 12px 10px;
+  min-width: 0;
+}
+.copy-options legend {
+  font-weight: 600;
+  font-size: 13px;
+  color: #565b70;
+  padding: 0 6px;
+}
+.scene-form .copy-options label {
+  cursor: pointer;
+  margin: 0;
+  min-height: 40px;
+  gap: 8px;
+}
+.copy-options input {
+  margin: 0;
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--p);
+}
+.copy-options input:checked + span {
+  font-weight: 600;
+  color: var(--p);
+}
+.branch-text {
+  margin-left: 25px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  #copy-tab {
+    min-height: 44px;
+  }
+  .scene-form .copy-options label {
+    min-height: 44px;
+  }
+}
+@media (max-width: 560px) {
+  #copy-tab {
+    width: 44px;
+    padding: 0;
+  }
+  #copy-tab span {
+    display: none;
+  }
+  .scene-link {
+    max-width: calc(100vw - 222px);
+  }
+}

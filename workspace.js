@@ -13,6 +13,42 @@ async function imageKey(blob) {
   return hashes.get(blob);
 }
 
+// Older projects did not distinguish the bundled portraits from user assets.
+// Compare the small built-in SVGs as well as IDs so matching names alone never hide a character.
+export async function markSamples(scenes, defaults) {
+  const known = new Map();
+  for (const actor of defaults) {
+    const faces = new Map();
+    for (const f of actor.faces)
+      faces.set(f.id, { size: f.blob.size, text: await f.blob.text() });
+    known.set(actor.id, { name: actor.name, faces });
+  }
+  for (const scene of scenes)
+    for (const actor of scene.actors) {
+      const original = known.get(actor.id);
+      if (
+        !original ||
+        actor.name !== original.name ||
+        actor.faces.length !== original.faces.size
+      )
+        continue;
+      const matches = await Promise.all(
+        actor.faces.map(async (f) => {
+          const expected = original.faces.get(f.id);
+          return (
+            expected &&
+            expected.size === f.blob.size &&
+            expected.text === (await f.blob.text())
+          );
+        }),
+      );
+      if (matches.every(Boolean)) actor.sample = true;
+    }
+}
+export function userCharacters(source) {
+  return source.actors.filter((actor) => !actor.sample);
+}
+
 export function newScene(source, title, inherit) {
   const { frames, fps, width, lines, showFace } = source;
   return {
@@ -23,12 +59,75 @@ export function newScene(source, title, inherit) {
     width,
     lines,
     showFace,
-    actors: inherit ? [...source.actors] : [],
+    actors: inherit ? userCharacters(source) : [],
     rows: [{ actor: "", face: "", text: "" }],
     at: 0,
     selected: 0,
     rewind: "scene",
   };
+}
+
+export function uniqueTitle(scenes, base) {
+  const titles = new Set(scenes.map((scene) => scene.title));
+  let title = base.slice(0, 60);
+  for (let n = 2; titles.has(title); n++) {
+    const suffix = " (" + n + ")";
+    title = base.slice(0, 60 - suffix.length) + suffix;
+  }
+  return title;
+}
+
+export function duplicateScene(source, title, throughCurrent = false) {
+  const rows = source.rows
+    .slice(0, throughCurrent ? source.at + 1 : source.rows.length)
+    .map((row) => ({ ...row }));
+  const copy = newScene(source, title, false);
+  copy.rows = rows;
+  copy.at = source.at;
+  copy.selected = throughCurrent ? source.at : source.selected;
+  copy.rewind =
+    source.rewind === "anchor" && !rows.some((row) => row.anchor)
+      ? "scene"
+      : source.rewind;
+  // Only immutable image data is shared between the two scenes.
+  const speakers = new Set(rows.map((row) => row.actor));
+  copy.actors = source.actors
+    .filter((actor) => !actor.sample || speakers.has(actor.id))
+    .map((actor) => ({
+      ...actor,
+      faces: actor.faces.map((face) => ({ ...face })),
+    }));
+  return copy;
+}
+
+export function findTutorial(scenes, template) {
+  return scenes.find(
+    (scene) =>
+      scene.tutorial &&
+      scene.rows.length === template.rows.length &&
+      scene.rows.every(({ actor, face, text }, i) => {
+        const line = template.rows[i];
+        return actor === line.actor && face === line.face && text === line.text;
+      }) &&
+      template.actors.every((actor) =>
+        scene.actors.some(
+          (existing) =>
+            existing.id === actor.id &&
+            existing.name === actor.name &&
+            actor.faces.every((face) =>
+              existing.faces.some((f) => f.id === face.id),
+            ),
+        ),
+      ),
+  );
+}
+
+export function ensureTutorial(scenes, template) {
+  const existing = findTutorial(scenes, template);
+  if (existing) return existing;
+  template.title = uniqueTitle(scenes, template.title);
+  scenes.push(template);
+  return template;
 }
 
 export function workspaceStore(db) {
@@ -71,7 +170,7 @@ export function workspaceStore(db) {
         }
       return scene;
     });
-    return { scenes, active: index.active };
+    return { scenes, active: index.active, introSeen: index.introSeen };
   }
 
   async function write(scenes, active, changed) {
@@ -117,7 +216,10 @@ export function workspaceStore(db) {
             if (!next.has(id)) store.delete(id);
           for (const [key, blob] of pending) store.put(blob, key);
           for (const [key, doc] of docs) store.put(doc, key);
-          store.put({ tabs, active, revision: revision + 1 }, 1);
+          store.put(
+            { tabs, active, introSeen: true, revision: revision + 1 },
+            1,
+          );
         } catch (error) {
           failure = error;
           tx.abort();

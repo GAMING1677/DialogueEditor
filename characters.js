@@ -108,7 +108,13 @@ export function mergeCharacters(actors, incoming, replace) {
     const faces = new Map(old.faces.map((f) => [f.id, f]));
     for (const face of group.faces)
       if (replace || !faces.has(face.id)) faces.set(face.id, face);
-    result.set(group.id, { ...old, faces: [...faces.values()] });
+    const updated = { ...old, faces: [...faces.values()] };
+    if (
+      updated.sample &&
+      (replace || updated.faces.length !== old.faces.length)
+    )
+      delete updated.sample;
+    result.set(group.id, updated);
   }
   return [...result.values()];
 }
