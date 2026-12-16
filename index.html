@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>セリフエディタ</title>
+  <link rel="stylesheet" href="./style.css" />
+  <header>
+    <b class="brand"
+      ><svg width="34" height="34" viewBox="0 0 34 34">
+        <rect width="34" height="34" rx="10" fill="#6954dc" />
+        <path
+          fill="white"
+          d="M7 9Q7 7 10 7H24Q27 7 27 10V21Q27 24 24 24H16L10 28V24Q7 24 7 21Z"
+        />
+        <path stroke="#6954dc" stroke-width="2" d="M12 13H22M12 18H19" /></svg
+      >セリフエディタ</b
+    ><small id="save"></small><i></i>
+    <details id="files">
+      <summary data-icon="folder">ファイル</summary>
+      <div class="file-list">
+        <button id="fresh"><span aria-hidden="true">＋</span>新規会話</button>
+        <button id="open" title=".scene.json を読み込む" data-icon="import">
+          インポート
+        </button>
+        <button id="download" title=".scene.json で保存" data-icon="export">
+          JSON出力
+        </button>
+      </div>
+    </details>
+    <button class="primary" id="manage" data-icon="users">
+      キャラクター管理
+    </button>
+    <input hidden type="file" id="file" accept=".scene.json" />
+  </header>
+  <main>
+    <nav>
+      <strong id="title">会話シート</strong><span id="count"></span><i></i>
+      <div id="tools"></div>
+      <button id="show-preview">プレビュー</button
+      ><button id="add" class="primary">＋ 行を追加</button>
+    </nav>
+    <div id="sheet">
+      <div class="grid head">
+        <span>#</span><span>話者</span><span>表情</span><span>セリフ</span>
+      </div>
+      <section id="rows"></section>
+      <button id="append">＋ 行を追加</button>
+    </div>
+    <div id="status">
+      <span id="warnings"></span><i></i
+      ><span class="keys"
+        >Enter　次のセリフ　　 Shift + Enter　改行　　 Ctrl +
+        Enter　直下に挿入</span
+      >
+    </div>
+    <article id="preview">
+      <button id="back-to-row">↑ 編集に戻る</button>
+      <div class="preview">
+        <nav>
+          <strong>プレビュー</strong><span id="line"></span
+          ><button id="anchor" data-icon="anchor">
+            <span id="anchor-label">アンカーを設定</span></button
+          ><label class="portrait-toggle"
+            ><input id="show-face" type="checkbox" />表情を表示</label
+          ><i></i><span id="overflow"></span><span id="stats"></span>
+        </nav>
+        <div class="sky">
+          <div id="frame">
+            <div id="portrait" hidden></div>
+            <button id="window" type="button" disabled>
+              <b id="speaker"></b>
+              <span id="message"></span
+              ><span id="advance" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside>
+        <nav>
+          <button class="primary" id="play">▶　再生</button
+          ><button id="restart" data-icon="restart">巻き戻し</button>
+        </nav>
+        <label class="rewind"
+          >巻き戻し先<select id="rewind" aria-label="巻き戻しモード">
+            <option value="scene">シーンの最初から</option>
+            <option value="anchor" id="anchor-option">アンカーから</option>
+            <option value="selected" id="selected-option">
+              選択中のセリフから
+            </option>
+          </select></label
+        >
+        <label
+          >文字送り<input
+            type="number"
+            id="frames"
+            min="1"
+            max="200"
+          />フレーム/文字</label
+        ><label
+          >フレームレート<input
+            type="number"
+            id="fps"
+            min="1"
+            max="360"
+          />fps</label
+        >
+        <label
+          >ウィンドウ幅<input
+            type="number"
+            id="width"
+            min="160"
+            max="2000"
+          />px</label
+        >
+        <label
+          >表示行数<input type="number" id="lines" min="1" max="30" />行</label
+        >
+      </aside>
+    </article>
+  </main>
+  <dialog id="modal"></dialog>
+  <div id="notice" role="status"></div>
+  <script type="module" src="./app.js"></script>
+</html>

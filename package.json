@@ -1,0 +1,17 @@
+{
+  "name": "dialogue-editor",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --strictPort"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  },
+  "dependencies": {
+    "@zip.js/zip.js": "^2.27.0"
+  }
+}
